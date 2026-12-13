@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 
-    <title>Андрійкова читаночка LBA75</title>
+    <title>Андрійкова читаночка LBA76</title>
    
       <style>
         :root, body.theme-0 { 
@@ -1064,7 +1064,6 @@ function drawHighResOscillogram(canvas, samples, totalSlots, colorMain, colorHig
 // Верхнє віконце: високочастотна жива осцилограма голосу учня (900 точок)
 function startUserWaveLoop() {
     if (micAnimFrame) cancelAnimationFrame(micAnimFrame);
-    const dataArr = micAnalyser ? new Uint8Array(micAnalyser.frequencyBinCount) : null;
     const totalSlots = 900;
 
     function drawUser() {
@@ -1072,36 +1071,7 @@ function startUserWaveLoop() {
         const canvas = document.getElementById('canvasUser');
         if (!canvas || document.getElementById('spectrum-panel').classList.contains('hidden')) return;
 
-        let now = performance.now();
-        if (micAnalyser && dataArr) {
-            if (audioCtx && audioCtx.state === 'suspended') { audioCtx.resume(); }
-            micAnalyser.getByteTimeDomainData(dataArr);
-            
-            let batch = [];
-            let maxAbs = 0;
-            for (let i = 0; i < 256; i += 16) {
-                let v = Math.max(-1, Math.min(1, ((dataArr[i] - 128) / 128) * 3.8));
-                batch.push(v);
-                if (Math.abs(v) > maxAbs) maxAbs = Math.abs(v);
-            }
-
-            if (isListeningWindowOpen) {
-                if (maxAbs > 0.08) {
-                    if (lastSpeechActivityTime > 0 && (now - lastSpeechActivityTime) > 700) {
-                        userWavePoints = [];
-                    }
-                    lastSpeechActivityTime = now;
-                    userWavePoints.push(...batch);
-                    if (userWavePoints.length > totalSlots) userWavePoints = userWavePoints.slice(-totalSlots);
-                } else if (userWavePoints.length > 0 && (now - lastSpeechActivityTime) <= 700) {
-                    userWavePoints.push(...batch.map(v => v * 0.2));
-                    if (userWavePoints.length > totalSlots) userWavePoints = userWavePoints.slice(-totalSlots);
-                }
-            }
-        }
-
-        // Відгук у верхньому віконці на Android (коли мікрофон передано системі розпізнавання мовлення)
-        if (isListeningWindowOpen && window.isAndroidSpeakingNow && !micAnalyser) {
+        if (isListeningWindowOpen && window.isAndroidSpeakingNow) {
             let simBatch = [];
             for (let i = 0; i < 16; i++) simBatch.push((Math.random() * 2 - 1) * 0.65);
             userWavePoints.push(...simBatch);
