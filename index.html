@@ -625,14 +625,10 @@ function startGame() {
     window.isStreamStopped = false;
     initSpeechListening();
 
-
     try {
         if (audioCtx.state === 'suspended') { audioCtx.resume(); }
         if ('speechSynthesis' in window) {
             window.speechSynthesis.resume();
-            const silentUtterance = new SpeechSynthesisUtterance('');
-            silentUtterance.volume = 0;
-            window.speechSynthesis.speak(silentUtterance);
         }
     } catch(e) {}
 
@@ -661,7 +657,6 @@ function startGame() {
     saveUserFolder();
     catNow = sel[0]; 
     
-    // Збільшуємо лічильник сеансів учня для поточної релевантної категорії
     if (!userCatSessions[catNow]) userCatSessions[catNow] = 0;
     userCatSessions[catNow]++;
     let currentSessionNum = userCatSessions[catNow];
@@ -669,7 +664,6 @@ function startGame() {
 
     activeSessionWindow = getWordsFromSlidingWindow(catNow);
     
-    // Відбираємо складні слова цієї категорії, заплановані на 1-й, 3-й або 7-й сеанс
     let dueDifficultWords = [];
     if (userDifficult[catNow]) {
         Object.keys(userDifficult[catNow]).forEach(wKey => {
@@ -682,7 +676,6 @@ function startGame() {
         });
     }
 
-    // Об'єднуємо вікно релевантних слів зі складними словами для цього сеансу без дублювання
     let combinedPool = [...activeSessionWindow];
     dueDifficultWords.forEach(dw => {
         if (!combinedPool.some(w => w.toLowerCase() === dw.toLowerCase())) {
@@ -691,7 +684,6 @@ function startGame() {
     });
 
     pool = combinedPool.sort(() => Math.random() - 0.5);
-    
     stats = {ok:0, err:0, skip:0}; 
     totalTasksCounter = 0;
     delayedQueue = []; 
@@ -700,6 +692,7 @@ function startGame() {
     upUI();
     document.getElementById('setup').classList.add('hidden'); 
     document.getElementById('game').classList.remove('hidden');
+
     const gameEl = document.getElementById('game');
     gameEl.classList.remove('stream-mode-med', 'stream-mode-dense');
     let rowsSelected = parseInt(document.getElementById('rCount').value) || 4;
@@ -709,7 +702,7 @@ function startGame() {
         gameEl.classList.add('stream-mode-dense');
     }
 
-      trainingDurationSetting = parseInt(document.getElementById('tTime').value) || 300; 
+    trainingDurationSetting = parseInt(document.getElementById('tTime').value) || 300; 
     document.getElementById('g-timer').innerText = trainingDurationSetting;
     const zGreen = document.getElementById('zone-green');
     document.getElementById('zone-red').style.width = "0%";
@@ -719,20 +712,20 @@ function startGame() {
     let t = trainingDurationSetting;
     gT = setInterval(() => { 
         t--; 
-        document.getElementById('g-timer').innerText = t; 
+        document.getElementById('g-timer').innerText = Math.max(0, t); 
         let pct = Math.max(0, (t / trainingDurationSetting) * 100);
         zGreen.style.width = pct + "%";
         if (pct <= 15) { zGreen.style.background = "var(--orange)"; }
-        if(t<=0) finishTrainingSession(); 
+        if (t <= 0) {
+            window.isStreamStopped = true;
+            finishTrainingSession(); 
+        }
     }, 1000);
     next(true); 
-
 }
-
 
 function next(isFirst = false) {
     if (window.isStreamStopped) return;
-
     beep(440, 0.08);
     isWaitingAfterError = false; 
  
@@ -754,7 +747,11 @@ function next(isFirst = false) {
     document.getElementById('target-instr').innerText = "ЗНАЙДИ: " + catNow.toUpperCase();
     const cont = document.getElementById('words-cont'); cont.innerHTML = '';
     let displaySet = [{w:targetW, ok:true}]; let backgroundWords = []; 
-    const bgSel = Array.from(document.querySelectorAll('input[name="bg_cats"]:checked')).map(c => c.value);
+    
+    const bgSel = Array.from(document.querySelectorAll('input[name="bg_cats"]:checked'))
+        .map(c => c.value)
+        .filter(c => c !== catNow);
+        
     bgSel.forEach(c => { 
         if(db[c]) { 
             let bgData = getBackgroundWords(c); 
@@ -762,8 +759,13 @@ function next(isFirst = false) {
             backgroundWords = backgroundWords.concat(fBg.map(w => ({word: w, cat: c}))); 
         } 
     });
-    if (backgroundWords.length === 0) {
-        backgroundWords = activeSessionWindow.filter(w => w.toLowerCase() !== targetW.toLowerCase()).map(w => ({word: w, cat: catNow}));
+    if (backgroundWords.length === 0 && bgSel.length > 0) {
+        bgSel.forEach(c => {
+            if(db[c]) {
+                let fAll = db[c].filter(w => w.toLowerCase() !== targetW.toLowerCase());
+                backgroundWords = backgroundWords.concat(fAll.map(w => ({word: w, cat: c})));
+            }
+        });
     }
     let currentStepBgWords = []; let rCountVal = parseInt(document.getElementById('rCount').value) || 4;
     while(displaySet.length < rCountVal && backgroundWords.length > 0) {
@@ -780,7 +782,7 @@ function next(isFirst = false) {
     displaySet.forEach(o => {
         const d = document.createElement('div'); d.className = 'word-card'; d.innerText = o.w; if(o.ok) d.id = "target-card";
         d.onclick = () => { 
-            if (isWaitingAfterError) return;
+            if (isWaitingAfterError || window.isStreamStopped) return;
             let reactionTime = Math.round(performance.now() - wordStartTime);
             sessionProtocol[sessionProtocol.length - 1].time = reactionTime;
             if(o.ok) { sessionProtocol[sessionProtocol.length - 1].result = "Успіх"; handleSuccessWord(); } 
@@ -794,18 +796,12 @@ function next(isFirst = false) {
 }
 
 
-
-
-// === МОДУЛЬ СЛУХАННЯ ТА ОСЦИЛОГРАМИ ДЛЯ ANDROID ===
+// === ЧИСТИЙ МОДУЛЬ РОЗПІЗНАВАННЯ АНГЛІЙСЬКИХ СЛІВ (ANDROID + ПК) ===
 let recEngine = null;
 let recDelayTimer = null;
 let isListeningWindowOpen = false;
 let currentExpectedWord = "";
-let micAnalyser = null;
-let micAnimFrame = null;
-let userWavePoints = [];
 let windowDurationMs = 1500;
-let lastSpeechActivityTime = 0;
 
 function initSpeechListening() {
     const voiceOn = document.getElementById('voiceToggle') && document.getElementById('voiceToggle').checked;
@@ -820,55 +816,41 @@ function initSpeechListening() {
         else { panel.classList.add('hidden'); }
     }
 
-    // На Android не захоплюємо getUserMedia, щоб не блокувати розпізнавання мовлення SpeechRecognition
-    startUserWaveLoop();
-
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) return;
+    if (!SR) {
+        alert("Ваш браузер не підтримує розпізнавання мовлення. Використовуйте Google Chrome.");
+        return;
+    }
 
     if (!recEngine) {
         recEngine = new SR();
         recEngine.lang = 'en-GB';
-        recEngine.continuous = false; // Оптимально для мобільного Chrome
+        recEngine.continuous = false;
         recEngine.interimResults = true;
         recEngine.maxAlternatives = 5;
-
-        recEngine.onspeechstart = function() {
-            window.isAndroidSpeakingNow = true;
-            if (isListeningWindowOpen) {
-                let now = performance.now();
-                if (lastSpeechActivityTime > 0 && (now - lastSpeechActivityTime) > 600) {
-                    userWavePoints = [];
-                }
-                lastSpeechActivityTime = now;
-            }
-        };
-
-        recEngine.onspeechend = function() {
-            window.isAndroidSpeakingNow = false;
-        };
 
         recEngine.onresult = function(event) {
             if (!isListeningWindowOpen || window.isStreamStopped || isWaitingAfterError) return;
             
-            let cleanTarget = currentExpectedWord.toLowerCase().replace(/[^a-z'\s]/g, '').replace(/\s+/g, ' ').trim();
+            let rawEng = currentExpectedWord.split(/[—–-]/)[0];
+            let cleanTarget = rawEng.toLowerCase().replace(/[^a-z'\s]/g, '').replace(/\s+/g, ' ').trim();
             if (!cleanTarget) return;
 
             let isTargetMatched = false;
-            let lastIdx = event.results.length - 1;
-
-            for (let i = 0; i < event.results[lastIdx].length; i++) {
-                let transcript = event.results[lastIdx][i].transcript.toLowerCase().replace(/[^a-z'\s]/g, '').replace(/\s+/g, ' ').trim();
-                let tokens = transcript.split(/\s+/);
-                if (transcript === cleanTarget || transcript.includes(cleanTarget) || tokens.includes(cleanTarget)) {
-                    isTargetMatched = true;
-                    break;
+            for (let r = event.resultIndex; r < event.results.length; r++) {
+                for (let i = 0; i < event.results[r].length; i++) {
+                    let transcript = event.results[r][i].transcript.toLowerCase().replace(/[^a-z'\s]/g, '').replace(/\s+/g, ' ').trim();
+                    let tokens = transcript.split(/\s+/);
+                    if (transcript === cleanTarget || transcript.includes(cleanTarget) || tokens.includes(cleanTarget)) {
+                        isTargetMatched = true;
+                        break;
+                    }
                 }
+                if (isTargetMatched) break;
             }
 
             if (isTargetMatched) {
                 isListeningWindowOpen = false;
-                window.isAndroidSpeakingNow = false;
                 let reactionTime = Math.round(performance.now() - wordStartTime);
                 sessionProtocol[sessionProtocol.length - 1].time = reactionTime;
                 sessionProtocol[sessionProtocol.length - 1].result = "Успіх (Голос)";
@@ -876,40 +858,37 @@ function initSpeechListening() {
             }
         };
 
-        recEngine.onerror = function() {
-            window.isAndroidSpeakingNow = false;
+        recEngine.onerror = function(e) {
+            if (e && e.error === 'not-allowed') {
+                alert("Мікрофон заблоковано! Дозвольте мікрофон у налаштуваннях сайту в Chrome.");
+            }
         };
 
         recEngine.onend = function() {
-            window.isAndroidSpeakingNow = false;
             if (!window.isStreamStopped && !isWaitingAfterError && isListeningWindowOpen) {
                 setTimeout(function() {
                     if (!window.isStreamStopped && !isWaitingAfterError && isListeningWindowOpen) {
                         try { recEngine.start(); } catch(e) {}
                     }
-                }, 120);
+                }, 100);
             }
         };
     }
 
     isListeningWindowOpen = false;
+    try { recEngine.start(); } catch(e) {}
 }
 
 function stopSpeechListening() {
     clearTimeout(recDelayTimer);
     isListeningWindowOpen = false;
-    window.isAndroidSpeakingNow = false;
     try { if (recEngine) recEngine.abort(); } catch(e) {}
 }
-
-
 
 function startContextualListening(expectedWord, screenWordsList) {
     clearTimeout(recDelayTimer);
     isListeningWindowOpen = false;
     currentExpectedWord = expectedWord || "";
-    userWavePoints = [];
-    lastSpeechActivityTime = 0;
 
     const voiceOn = document.getElementById('voiceToggle') && document.getElementById('voiceToggle').checked;
     const rowsCount = parseInt(document.getElementById('rCount').value) || 4;
@@ -923,11 +902,9 @@ function startContextualListening(expectedWord, screenWordsList) {
         else { panel.classList.add('hidden'); }
     }
 
-
-    // Реальна тривалість вимови слова (~42 мс на літеру, у ~3 рази компактніше)
-    let charCount = (expectedWord || "").trim().length;
-    let estimatedRefMs = Math.max(280, charCount * 42);
-    windowDurationMs = 1500; // Фіксоване вікно 1.5 сек, щоб бачити реальну довжину слова у масштабі
+    let rawEng = (expectedWord || "").split(/[—–-]/)[0].trim();
+    let estimatedRefMs = Math.max(280, rawEng.length * 42);
+    windowDurationMs = 1500;
 
     buildAndDrawReferenceWave("", estimatedRefMs, -1);
 
@@ -936,10 +913,10 @@ function startContextualListening(expectedWord, screenWordsList) {
         isListeningWindowOpen = true;
         const instrEl = document.getElementById('target-instr');
         if (instrEl) instrEl.innerText = "🎙️ ЗНАЙДИ ТА ПРОЧИТАЙ: " + catNow.toUpperCase();
+        try { if (recEngine) recEngine.start(); } catch(e) {}
     }, 300);
 }
 
-// Реалістична імпульсна осцилограма еталонного мовлення (ідентична до живого голосу)
 function buildAndDrawReferenceWave(text, refDurationMs, highlightProgress) {
     const canvas = document.getElementById('canvasRef');
     if (!canvas) return;
@@ -951,9 +928,9 @@ function buildAndDrawReferenceWave(text, refDurationMs, highlightProgress) {
     ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
 
     if (!text) return;
-    let clean = text.toLowerCase().replace(/[^a-z\s]/g, '').trim();
+    let rawEng = text.split(/[—–-]/)[0];
+    let clean = rawEng.toLowerCase().replace(/[^a-z\s]/g, '').trim();
     if (!clean.length) return;
-
 
     const totalSlots = 900;
     let refWidthRatio = Math.min(0.85, refDurationMs / windowDurationMs);
@@ -962,13 +939,11 @@ function buildAndDrawReferenceWave(text, refDurationMs, highlightProgress) {
 
     const vowels = "aeiouy";
     const sibilants = "szfvhx";
-
-    // Детермінований генератор мікроімпульсів для конкретного слова (щоб хвиля не тремтіла при перемальовуванні)
     let seed = 0;
     for (let k = 0; k < clean.length; k++) seed += clean.charCodeAt(k) * (k + 1);
     function pseudoRand(idx) {
         let x = Math.sin(seed + idx * 12.9898) * 43758.5453;
-        return (x - Math.floor(x)) * 2 - 1; // від -1 до +1
+        return (x - Math.floor(x)) * 2 - 1;
     }
 
     for (let s = 0; s < activeSamplesCount; s++) {
@@ -982,35 +957,30 @@ function buildAndDrawReferenceWave(text, refDurationMs, highlightProgress) {
             continue;
         }
 
-        // Гострий атакуючий фронт складу та плавне затухання (як у реального голосу)
         let env = Math.sin(Math.pow(localPos, 0.7) * Math.PI);
-        let pitchPeriod = 14 + (ch.charCodeAt(0) % 6); // Період основного тону голосових зв'язок
+        let pitchPeriod = 14 + (ch.charCodeAt(0) % 6);
         let glottalPulse = Math.exp(-((s % pitchPeriod) / (pitchPeriod * 0.35))) * Math.sin((s % pitchPeriod) * 1.1);
 
-        let amp = 0.25;
-        let val = 0;
-
+        let amp = 0.25, val = 0;
         if (vowels.includes(ch)) {
             amp = 0.88 * env;
             val = glottalPulse * 0.85 + pseudoRand(s) * 0.15;
         } else if (sibilants.includes(ch)) {
             amp = 0.38 * env;
-            val = pseudoRand(s) * 0.9; // Дрібний високочастотний шум шиплячих
+            val = pseudoRand(s) * 0.9;
         } else {
-            amp = 0.52 * Math.pow(env, 3); // Короткий вибуховий імпульс приголосних
+            amp = 0.52 * Math.pow(env, 3);
             val = glottalPulse * 0.5 + pseudoRand(s) * 0.5;
         }
-
         samples.push(Math.max(-1, Math.min(1, val * amp)));
     }
 
     drawHighResOscillogram(canvas, samples, totalSlots, "#38bdf8", "#f1c40f", highlightProgress);
 }
 
-// Світловий промінь на еталоні при озвучці тренажером
 function animateReferenceSpeech(word) {
-    let charCount = (word || "").trim().length;
-    let refMs = Math.max(280, charCount * 42);
+    let rawEng = (word || "").split(/[—–-]/)[0].trim();
+    let refMs = Math.max(280, rawEng.length * 42);
     let start = performance.now();
     function step(now) {
         let p = Math.min(1, (now - start) / refMs);
@@ -1021,7 +991,6 @@ function animateReferenceSpeech(word) {
     requestAnimationFrame(step);
 }
 
-// Спільна функція малювання високочастотної осцилограми (для обох віконець)
 function drawHighResOscillogram(canvas, samples, totalSlots, colorMain, colorHighlight, highlightRatio) {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -1061,27 +1030,7 @@ function drawHighResOscillogram(canvas, samples, totalSlots, colorMain, colorHig
     ctx.stroke();
 }
 
-// Верхнє віконце: високочастотна жива осцилограма голосу учня (900 точок)
-function startUserWaveLoop() {
-    if (micAnimFrame) cancelAnimationFrame(micAnimFrame);
-    const totalSlots = 900;
 
-    function drawUser() {
-        micAnimFrame = requestAnimationFrame(drawUser);
-        const canvas = document.getElementById('canvasUser');
-        if (!canvas || document.getElementById('spectrum-panel').classList.contains('hidden')) return;
-
-        if (isListeningWindowOpen && window.isAndroidSpeakingNow) {
-            let simBatch = [];
-            for (let i = 0; i < 16; i++) simBatch.push((Math.random() * 2 - 1) * 0.65);
-            userWavePoints.push(...simBatch);
-            if (userWavePoints.length > totalSlots) userWavePoints = userWavePoints.slice(-totalSlots);
-        }
-
-        drawHighResOscillogram(canvas, userWavePoints, totalSlots, "#2ecc71", "#2ecc71", -1);
-    }
-    drawUser();
-}
 
 
 function handleSuccessWord() {
