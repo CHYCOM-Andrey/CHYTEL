@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 
-    <title>Андрійкова читаночка LBA77</title>
+    <title>Андрійкова читаночка LBA76</title>
    
       <style>
         :root, body.theme-0 { 
@@ -166,35 +166,10 @@
         
         .stat-title { font-weight: bold; font-size: 16px; color: var(--box-text); margin-bottom: 5px; text-transform: uppercase; }
         .light-heading { color: var(--text) !important; font-weight: bold; text-transform: uppercase; }
-  
+    </style>
 
- 
 
-        /* Адаптація малих таблиць під вертикальний екран смартфона (не зачіпає велику archive-table) */
-        #final-stats table:not(.archive-table) {
-            width: 100% !important;
-            table-layout: fixed;
-            font-size: 12px;
-        }
-        #final-stats table:not(.archive-table) th,
-        #final-stats table:not(.archive-table) td {
-            padding: 4px 2px !important;
-            word-wrap: break-word;
-            overflow-wrap: break-word;
-            white-space: normal !important;
-            line-height: 1.15;
-        }
-        @media (max-width: 600px) {
-            #final-stats table:not(.archive-table) {
-                font-size: 10.5px;
-            }
-            #final-stats table:not(.archive-table) th,
-            #final-stats table:not(.archive-table) td {
-                padding: 3px 1px !important;
-            }
-        }
 
- </style>
 </head>
 
 
@@ -210,12 +185,6 @@
             <span class="setup-lbl">Ім’я учня</span>
             <div style="display: flex; gap: 4px; align-items: center;">
                 <select id="userSelect" onchange="switchUser()" style="flex: 1;"></select>
-        <select id="strictLevel" onchange="saveS()" title="Рівень вимогливості до вимови учня" style="width: auto; min-width: 95px; padding: 6px 4px; font-weight: bold;">
-            <option value="0.65">🟢 65% М'який</option>
-            <option value="0.80" selected>🟡 80% Норма</option>
-            <option value="1.00">🔴 100% Суворий</option>
-        </select>
-
                 <button class="btn-trash-plain" onclick="deleteCurrentUser()" title="Видалити учня">🗑️</button>
             </div>
         </div>
@@ -270,18 +239,13 @@
                 <option value="5">Нічна — нейтральна</option>
             </select>
         </div>
-               <div class="setup-box" style="align-items: center; padding: 3px 4px;">
-            <span class="setup-lbl" style="text-align: center; width: 100%; font-size: 10px;">Голос / Суворість</span>
-            <div style="display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; padding: 2px 0;">
-                <input type="checkbox" id="voiceToggle" onchange="saveS()" style="width: 18px; height: 18px; cursor: pointer; margin: 0;">
-                <select id="strictLevel" onchange="saveS()" style="padding: 2px 1px; font-size: 11px; width: 54px; height: 24px; margin: 0;">
-                    <option value="0.65">65%</option>
-                    <option value="0.80" selected>80%</option>
-                    <option value="1.00">100%</option>
-                </select>
+        <div class="setup-box" style="align-items: center;">
+            <span class="setup-lbl" style="text-align: center; width: 100%;">Голос</span>
+            <div style="display: flex; align-items: center; justify-content: center; height: 100%; padding: 2px 0;">
+                <input type="checkbox" id="voiceToggle" onchange="saveS()" style="width: 20px; height: 20px; cursor: pointer;">
             </div>
         </div>
-
+    </div>
 
 
     <button class="btn-main" onclick="startGame()">ПОЧАТИ ТРЕНУВАННЯ</button>
@@ -852,30 +816,6 @@ function setMicVisualIndicator(isActive) {
     }
 }
 
-
-function calcWordSimilarity(s1, s2) {
-    if (s1 === s2) return 1.0;
-    let len1 = s1.length, len2 = s2.length;
-    if (len1 === 0 || len2 === 0) return 0.0;
-    let matrix = [];
-    for (let i = 0; i <= len1; i++) { matrix[i] = [i]; }
-    for (let j = 0; j <= len2; j++) { matrix[0][j] = j; }
-    for (let i = 1; i <= len1; i++) {
-        for (let j = 1; j <= len2; j++) {
-            let cost = (s1[i - 1] === s2[j - 1]) ? 0 : 1;
-            matrix[i][j] = Math.min(
-                matrix[i - 1][j] + 1,
-                matrix[i][j - 1] + 1,
-                matrix[i - 1][j - 1] + cost
-            );
-        }
-    }
-    let maxLen = Math.max(len1, len2);
-    return (maxLen - matrix[len1][len2]) / maxLen;
-}
-
-
-
 function initSpeechListening() {
     const voiceOn = document.getElementById('voiceToggle') && document.getElementById('voiceToggle').checked;
     const rowsCount = parseInt(document.getElementById('rCount').value) || 4;
@@ -901,47 +841,29 @@ function initSpeechListening() {
         recEngine.interimResults = true;
         recEngine.maxAlternatives = 5;
 
-               recEngine.onresult = function(event) {
+        recEngine.onresult = function(event) {
             if (!isListeningWindowOpen || window.isStreamStopped || isWaitingAfterError) return;
             
             let rawEng = currentExpectedWord.split(/[—–-]/)[0];
             let cleanTarget = rawEng.toLowerCase().replace(/[^a-z'\s]/g, '').replace(/\s+/g, ' ').trim();
             if (!cleanTarget) return;
 
-            let minSimilarity = parseFloat(document.getElementById('strictLevel')?.value) || 0.80;
             let isTargetMatched = false;
             let startIdx = Math.max(event.resultIndex, lastProcessedResultIndex);
 
             for (let r = startIdx; r < event.results.length; r++) {
                 for (let i = 0; i < event.results[r].length; i++) {
                     let transcript = event.results[r][i].transcript.toLowerCase().replace(/[^a-z'\s]/g, '').replace(/\s+/g, ' ').trim();
-                    if (!transcript) continue;
-
-                    // 1. Прямий збіг або входження у фразу
-                    if (transcript === cleanTarget || transcript.includes(cleanTarget)) {
+                    let tokens = transcript.split(/\s+/);
+                    if (transcript === cleanTarget || transcript.includes(cleanTarget) || tokens.includes(cleanTarget)) {
                         isTargetMatched = true;
                         break;
                     }
-
-                    // 2. Перевірка з урахуванням заданої вимогливості (65%, 80%, 100%)
-                    if (minSimilarity < 1.0) {
-                        if (calcWordSimilarity(transcript, cleanTarget) >= minSimilarity) {
-                            isTargetMatched = true;
-                            break;
-                        }
-                        let tokens = transcript.split(/\s+/);
-                        for (let t = 0; t < tokens.length; t++) {
-                            if (calcWordSimilarity(tokens[t], cleanTarget) >= minSimilarity) {
-                                isTargetMatched = true;
-                                break;
-                            }
-                        }
-                    }
-                    if (isTargetMatched) break;
                 }
                 if (isTargetMatched) break;
             }
 
+            // Очищуємо прочитану частину буфера, щоб старі спроби не впливали на нові завдання
             lastProcessedResultIndex = event.results.length;
 
             if (isTargetMatched) {
@@ -953,7 +875,6 @@ function initSpeechListening() {
                 handleSuccessWord();
             }
         };
-
 
         recEngine.onerror = function() {};
 
