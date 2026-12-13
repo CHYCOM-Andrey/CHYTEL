@@ -625,10 +625,14 @@ function startGame() {
     window.isStreamStopped = false;
     initSpeechListening();
 
+
     try {
         if (audioCtx.state === 'suspended') { audioCtx.resume(); }
         if ('speechSynthesis' in window) {
             window.speechSynthesis.resume();
+            const silentUtterance = new SpeechSynthesisUtterance('');
+            silentUtterance.volume = 0;
+            window.speechSynthesis.speak(silentUtterance);
         }
     } catch(e) {}
 
@@ -657,6 +661,7 @@ function startGame() {
     saveUserFolder();
     catNow = sel[0]; 
     
+    // Збільшуємо лічильник сеансів учня для поточної релевантної категорії
     if (!userCatSessions[catNow]) userCatSessions[catNow] = 0;
     userCatSessions[catNow]++;
     let currentSessionNum = userCatSessions[catNow];
@@ -664,6 +669,7 @@ function startGame() {
 
     activeSessionWindow = getWordsFromSlidingWindow(catNow);
     
+    // Відбираємо складні слова цієї категорії, заплановані на 1-й, 3-й або 7-й сеанс
     let dueDifficultWords = [];
     if (userDifficult[catNow]) {
         Object.keys(userDifficult[catNow]).forEach(wKey => {
@@ -676,6 +682,7 @@ function startGame() {
         });
     }
 
+    // Об'єднуємо вікно релевантних слів зі складними словами для цього сеансу без дублювання
     let combinedPool = [...activeSessionWindow];
     dueDifficultWords.forEach(dw => {
         if (!combinedPool.some(w => w.toLowerCase() === dw.toLowerCase())) {
@@ -684,6 +691,7 @@ function startGame() {
     });
 
     pool = combinedPool.sort(() => Math.random() - 0.5);
+    
     stats = {ok:0, err:0, skip:0}; 
     totalTasksCounter = 0;
     delayedQueue = []; 
@@ -692,7 +700,6 @@ function startGame() {
     upUI();
     document.getElementById('setup').classList.add('hidden'); 
     document.getElementById('game').classList.remove('hidden');
-
     const gameEl = document.getElementById('game');
     gameEl.classList.remove('stream-mode-med', 'stream-mode-dense');
     let rowsSelected = parseInt(document.getElementById('rCount').value) || 4;
@@ -702,7 +709,7 @@ function startGame() {
         gameEl.classList.add('stream-mode-dense');
     }
 
-    trainingDurationSetting = parseInt(document.getElementById('tTime').value) || 300; 
+      trainingDurationSetting = parseInt(document.getElementById('tTime').value) || 300; 
     document.getElementById('g-timer').innerText = trainingDurationSetting;
     const zGreen = document.getElementById('zone-green');
     document.getElementById('zone-red').style.width = "0%";
@@ -712,20 +719,20 @@ function startGame() {
     let t = trainingDurationSetting;
     gT = setInterval(() => { 
         t--; 
-        document.getElementById('g-timer').innerText = Math.max(0, t); 
+        document.getElementById('g-timer').innerText = t; 
         let pct = Math.max(0, (t / trainingDurationSetting) * 100);
         zGreen.style.width = pct + "%";
         if (pct <= 15) { zGreen.style.background = "var(--orange)"; }
-        if (t <= 0) {
-            window.isStreamStopped = true;
-            finishTrainingSession(); 
-        }
+        if(t<=0) finishTrainingSession(); 
     }, 1000);
     next(true); 
+
 }
+
 
 function next(isFirst = false) {
     if (window.isStreamStopped) return;
+
     beep(440, 0.08);
     isWaitingAfterError = false; 
  
@@ -747,11 +754,7 @@ function next(isFirst = false) {
     document.getElementById('target-instr').innerText = "ЗНАЙДИ: " + catNow.toUpperCase();
     const cont = document.getElementById('words-cont'); cont.innerHTML = '';
     let displaySet = [{w:targetW, ok:true}]; let backgroundWords = []; 
-    
-    const bgSel = Array.from(document.querySelectorAll('input[name="bg_cats"]:checked'))
-        .map(c => c.value)
-        .filter(c => c !== catNow);
-        
+    const bgSel = Array.from(document.querySelectorAll('input[name="bg_cats"]:checked')).map(c => c.value);
     bgSel.forEach(c => { 
         if(db[c]) { 
             let bgData = getBackgroundWords(c); 
@@ -759,13 +762,8 @@ function next(isFirst = false) {
             backgroundWords = backgroundWords.concat(fBg.map(w => ({word: w, cat: c}))); 
         } 
     });
-    if (backgroundWords.length === 0 && bgSel.length > 0) {
-        bgSel.forEach(c => {
-            if(db[c]) {
-                let fAll = db[c].filter(w => w.toLowerCase() !== targetW.toLowerCase());
-                backgroundWords = backgroundWords.concat(fAll.map(w => ({word: w, cat: c})));
-            }
-        });
+    if (backgroundWords.length === 0) {
+        backgroundWords = activeSessionWindow.filter(w => w.toLowerCase() !== targetW.toLowerCase()).map(w => ({word: w, cat: catNow}));
     }
     let currentStepBgWords = []; let rCountVal = parseInt(document.getElementById('rCount').value) || 4;
     while(displaySet.length < rCountVal && backgroundWords.length > 0) {
@@ -782,7 +780,7 @@ function next(isFirst = false) {
     displaySet.forEach(o => {
         const d = document.createElement('div'); d.className = 'word-card'; d.innerText = o.w; if(o.ok) d.id = "target-card";
         d.onclick = () => { 
-            if (isWaitingAfterError || window.isStreamStopped) return;
+            if (isWaitingAfterError) return;
             let reactionTime = Math.round(performance.now() - wordStartTime);
             sessionProtocol[sessionProtocol.length - 1].time = reactionTime;
             if(o.ok) { sessionProtocol[sessionProtocol.length - 1].result = "Успіх"; handleSuccessWord(); } 
@@ -796,12 +794,27 @@ function next(isFirst = false) {
 }
 
 
-// === ЧИСТИЙ МОДУЛЬ РОЗПІЗНАВАННЯ АНГЛІЙСЬКИХ СЛІВ (ANDROID + ПК) ===
+
+
+// === ЧИСТИЙ МОДУЛЬ СЛУХАННЯ LBA75 (ПАУЗИ, ОЧИЩЕННЯ ПАМ'ЯТІ, ЗЕЛЕНА ІНДИКАЦІЯ) ===
 let recEngine = null;
 let recDelayTimer = null;
 let isListeningWindowOpen = false;
 let currentExpectedWord = "";
+let lastProcessedResultIndex = 0;
 let windowDurationMs = 1500;
+
+function setMicVisualIndicator(isActive) {
+    const userCanvas = document.getElementById('canvasUser');
+    if (!userCanvas) return;
+    if (isActive) {
+        userCanvas.style.backgroundColor = "rgba(46, 204, 113, 0.25)";
+        userCanvas.style.borderColor = "#2ecc71";
+    } else {
+        userCanvas.style.backgroundColor = "#0f172a";
+        userCanvas.style.borderColor = "var(--border)";
+    }
+}
 
 function initSpeechListening() {
     const voiceOn = document.getElementById('voiceToggle') && document.getElementById('voiceToggle').checked;
@@ -816,16 +829,15 @@ function initSpeechListening() {
         else { panel.classList.add('hidden'); }
     }
 
+    setMicVisualIndicator(false);
+
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) {
-        alert("Ваш браузер не підтримує розпізнавання мовлення. Використовуйте Google Chrome.");
-        return;
-    }
+    if (!SR) return;
 
     if (!recEngine) {
         recEngine = new SR();
         recEngine.lang = 'en-GB';
-        recEngine.continuous = false;
+        recEngine.continuous = true;
         recEngine.interimResults = true;
         recEngine.maxAlternatives = 5;
 
@@ -837,7 +849,9 @@ function initSpeechListening() {
             if (!cleanTarget) return;
 
             let isTargetMatched = false;
-            for (let r = event.resultIndex; r < event.results.length; r++) {
+            let startIdx = Math.max(event.resultIndex, lastProcessedResultIndex);
+
+            for (let r = startIdx; r < event.results.length; r++) {
                 for (let i = 0; i < event.results[r].length; i++) {
                     let transcript = event.results[r][i].transcript.toLowerCase().replace(/[^a-z'\s]/g, '').replace(/\s+/g, ' ').trim();
                     let tokens = transcript.split(/\s+/);
@@ -849,8 +863,12 @@ function initSpeechListening() {
                 if (isTargetMatched) break;
             }
 
+            // Очищуємо прочитану частину буфера, щоб старі спроби не впливали на нові завдання
+            lastProcessedResultIndex = event.results.length;
+
             if (isTargetMatched) {
                 isListeningWindowOpen = false;
+                setMicVisualIndicator(false);
                 let reactionTime = Math.round(performance.now() - wordStartTime);
                 sessionProtocol[sessionProtocol.length - 1].time = reactionTime;
                 sessionProtocol[sessionProtocol.length - 1].result = "Успіх (Голос)";
@@ -858,36 +876,32 @@ function initSpeechListening() {
             }
         };
 
-        recEngine.onerror = function(e) {
-            if (e && e.error === 'not-allowed') {
-                alert("Мікрофон заблоковано! Дозвольте мікрофон у налаштуваннях сайту в Chrome.");
-            }
-        };
+        recEngine.onerror = function() {};
 
         recEngine.onend = function() {
-            if (!window.isStreamStopped && !isWaitingAfterError && isListeningWindowOpen) {
-                setTimeout(function() {
-                    if (!window.isStreamStopped && !isWaitingAfterError && isListeningWindowOpen) {
-                        try { recEngine.start(); } catch(e) {}
-                    }
-                }, 100);
+            lastProcessedResultIndex = 0;
+            if (!window.isStreamStopped) {
+                try { recEngine.start(); } catch(e) {}
             }
         };
     }
 
     isListeningWindowOpen = false;
+    lastProcessedResultIndex = 0;
     try { recEngine.start(); } catch(e) {}
 }
 
 function stopSpeechListening() {
     clearTimeout(recDelayTimer);
     isListeningWindowOpen = false;
+    setMicVisualIndicator(false);
     try { if (recEngine) recEngine.abort(); } catch(e) {}
 }
 
 function startContextualListening(expectedWord, screenWordsList) {
     clearTimeout(recDelayTimer);
     isListeningWindowOpen = false;
+    setMicVisualIndicator(false);
     currentExpectedWord = expectedWord || "";
 
     const voiceOn = document.getElementById('voiceToggle') && document.getElementById('voiceToggle').checked;
@@ -908,12 +922,13 @@ function startContextualListening(expectedWord, screenWordsList) {
 
     buildAndDrawReferenceWave("", estimatedRefMs, -1);
 
+    // Пауза 0.3 с, після якої мікрофон активується і верхнє віконце стає блідо-зеленим
     recDelayTimer = setTimeout(function() {
         if (window.isStreamStopped || isWaitingAfterError) return;
         isListeningWindowOpen = true;
+        setMicVisualIndicator(true);
         const instrEl = document.getElementById('target-instr');
         if (instrEl) instrEl.innerText = "🎙️ ЗНАЙДИ ТА ПРОЧИТАЙ: " + catNow.toUpperCase();
-        try { if (recEngine) recEngine.start(); } catch(e) {}
     }, 300);
 }
 
@@ -1031,8 +1046,6 @@ function drawHighResOscillogram(canvas, samples, totalSlots, colorMain, colorHig
 }
 
 
-
-
 function handleSuccessWord() {
     clearTimeout(pT); stats.ok++;
     let cleanTarget = targetW.toLowerCase().trim();
@@ -1108,7 +1121,8 @@ function planDelayedWord(word) {
 
 
 function handleProcessError(isSkip = false) {
-    clearTimeout(pT); isWaitingAfterError = true; 
+    clearTimeout(pT); isWaitingAfterError = true; isListeningWindowOpen = false;
+    setMicVisualIndicator(false);
     beep(250, 0.15); setTimeout(function() { beep(200, 0.2); }, 150); 
     if (!isSkip) { stats.err++; }
     setTimeout(function() { speakEnglishBaritone(targetW); animateReferenceSpeech(targetW); }, 350);
@@ -1121,7 +1135,8 @@ function handleProcessError(isSkip = false) {
 
 function sendToVocabularyActive() {
     if (isWaitingAfterError || !targetW) return;
-    clearTimeout(pT); isWaitingAfterError = true; stats.skip++;
+    clearTimeout(pT); isWaitingAfterError = true; isListeningWindowOpen = false; stats.skip++;
+    setMicVisualIndicator(false);
     setTimeout(function() { speakEnglishBaritone(targetW); animateReferenceSpeech(targetW); }, 150);
 
     sessionProtocol[sessionProtocol.length - 1].result = "У Словник складних"; 
