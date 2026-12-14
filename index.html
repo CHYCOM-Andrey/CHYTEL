@@ -166,7 +166,33 @@
         
         .stat-title { font-weight: bold; font-size: 16px; color: var(--box-text); margin-bottom: 5px; text-transform: uppercase; }
         .light-heading { color: var(--text) !important; font-weight: bold; text-transform: uppercase; }
-    </style>
+  
+        /* Адаптація малих таблиць під вертикальний екран смартфона (не зачіпає велику archive-table) */
+        #final-stats table:not(.archive-table) {
+            width: 100% !important;
+            table-layout: fixed;
+            font-size: 12px;
+        }
+        #final-stats table:not(.archive-table) th,
+        #final-stats table:not(.archive-table) td {
+            padding: 4px 2px !important;
+            word-wrap: break-word;
+            overflow-wrap: break-word;
+            white-space: normal !important;
+            line-height: 1.15;
+        }
+        @media (max-width: 600px) {
+            #final-stats table:not(.archive-table) {
+                font-size: 10.5px;
+            }
+            #final-stats table:not(.archive-table) th,
+            #final-stats table:not(.archive-table) td {
+                padding: 3px 1px !important;
+            }
+        }
+
+
+  </style>
 
 
 
