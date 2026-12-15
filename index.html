@@ -414,7 +414,7 @@ function speakEnglishBaritone(word) {
 
         const utterance = new SpeechSynthesisUtterance(textToSpeak);
         utterance.lang = 'en-GB'; // Встановлюємо британську англійську
-        utterance.rate = 0.7;   // Розбірлива дикція
+        utterance.rate = 0.85;   // Розбірлива дикція
         utterance.pitch = 0.82;   // Тембр баритона
 
         const voices = window.speechSynthesis.getVoices();
